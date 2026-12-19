@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Board · Dataset preview</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f8fb; color: #17283e; font: 15px/1.5 system-ui, sans-serif }
+    main, .wrap { max-width: 1140px; margin: auto; padding-inline: 24px }
+    main { padding-block: 34px 60px }
+    .wrap, .brand, nav, form, .row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+    header { background: white; border-bottom: 1px solid #dfe6ef }
+    .wrap { min-height: 72px; gap: 24px }
+    .brand { color: #17283e; font-size: 23px; font-weight: 720; letter-spacing: -.8px; gap: 9px }
+    .brand svg { background: #174e55; padding: 7px; border-radius: 9px }
+    nav { gap: 4px }
+    a { color: #52657c; text-decoration: none; font-size: 14px; font-weight: 600 }
+    nav a { padding: 7px 12px; border-radius: 7px }
+    nav a[aria-current], nav a:hover { color: #105451; background: #e4f3ef }
+    :focus-visible { outline: 3px solid #16766c; outline-offset: 3px }
+    h1 { font-size: 24px; letter-spacing: -.6px; margin: 0 0 16px }
+    form { align-items: end }
+    label { color: #4a6179; font-size: 13px; font-weight: 600 }
+    label:first-child { flex: 1 1 240px }
+    input, select, button { display: block; font: inherit; font-size: 14px; padding: 0 14px; height: 42px; border: 1px solid #cdd7e3; border-radius: 8px; margin-top: 6px; background: white; color: inherit }
+    input { width: 100%; font-family: ui-monospace, monospace; font-weight: 400 }
+    button { cursor: pointer; background: #174e55; color: white; border: 0; font-weight: 600 }
+    button:hover { background: #116863 }
+    #chart { background: white; border: 1px solid #dfe6ef; border-radius: 14px; margin: 22px 0 14px; padding: 20px; min-height: 260px }
+    p { color: #546882; font-size: 14px; margin: 0 }
+    .row { justify-content: space-between; margin-top: 32px }
+    h2 { font-size: 17px; margin: 0 }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 20px; border-radius: 10px; background: #152b3c; color: #d7f8ee; font: 14px/1.8 ui-monospace, monospace; -webkit-user-select: all; user-select: all }
+    @media (max-width: 760px) {
+      main, .wrap { padding-inline: 14px }
+      .wrap { gap: 8px; padding-block: 12px }
+      nav a { padding: 6px 9px }
+      main { padding-top: 18px }
+      h1 { font-size: 21px }
+      input, select { font-size: 16px }
+      #chart, pre { padding: 12px }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="/">
+        <svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 16L8 9L14 12L22 3" fill="none" stroke="#92efd4" stroke-width="2.6"/>
+          <path d="M2 21L9 16L15 18L22 11" fill="none" stroke="white" stroke-width="2.6"/>
+        </svg>
+        Board
+      </a>
+      <nav aria-label="Board">
+        <a href="/" aria-current="page">Preview</a>
+        <a href="/admin">Manage</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <h1>Dataset preview</h1>
+    <form>
+      <label>Dataset ID<input name="dataset" placeholder="my-project.latency" pattern="[a-z0-9][a-z0-9._\-]{0,127}" required></label>
+      <label>History<select name="limit">
+        <option value="50">Latest 50</option><option value="100">Latest 100</option><option value="200" selected>Latest 200</option><option value="0">All points</option>
+      </select></label>
+      <button>Open dataset</button>
+    </form>
+    <div id="chart"><noscript>Enable JavaScript to display the chart.</noscript></div>
+    <p id="status" role="status"></p>
+    <section hidden>
+      <div class="row"><h2>Embed this chart</h2><button id="copy">Copy HTML</button></div>
+      <pre></pre>
+      <p>Use one script per page. A separate div displays each dataset.</p>
+    </section>
+  </main>
+  <script src="/widget.js"></script>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const id = params.get("dataset");
+    const form = document.querySelector("form");
+    const chart = document.querySelector("#chart");
+    const statusLine = document.querySelector("#status");
+    for (const option of form.elements.limit.options) {
+      if (option.value === params.get("limit")) option.selected = true;
+    }
+    const limit = form.elements.limit.value;
+    async function openDataset() {
+      if (!id) {
+        const sample = [[41, 32], [38, 29], [40, 26], [35, 29], [37, null], [40, 27], [42, 24], [37, 22], [34, 24], [32, 21]];
+        Board.render(chart, {
+          title: "Response time · example", series: ["Region A", "Region B"], unit: "ms",
+          points: sample.map((y, i) => ({x: "Day " + (i + 1), y, meta: {Source: "Sample data"}}))
+        });
+        statusLine.textContent = "Sample data only. Enter a dataset ID above to preview stored points and get the embed code.";
+        return;
+      }
+      form.elements.dataset.value = id;
+      if (!form.checkValidity()) throw new Error("Invalid dataset ID.");
+      statusLine.textContent = "Loading points…";
+      const response = await fetch("/v1/datasets/" + encodeURIComponent(id) + "?limit=" + limit, {credentials: "omit"});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Cannot load dataset.");
+      Board.render(chart, data);
+      document.title = (data.title || data.id) + " · Board";
+      statusLine.textContent = data.points.length + (data.points.length === 1 ? " point" : " points") + " · " + data.series.length + " series";
+      const code = document.querySelector("pre");
+      code.textContent = '<div data-board="' + data.id + '" data-limit="' + limit + '"></div>\n' +
+        '<script src="' + location.origin + '/widget.js" defer><\/script>';
+      document.querySelector("section").hidden = false;
+      document.querySelector("#copy").onclick = async function () {
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          this.textContent = "Copied";
+          setTimeout(() => { this.textContent = "Copy HTML"; }, 1800);
+        } catch {
+          this.textContent = "Select the code to copy";
+        }
+      };
+    }
+    openDataset().catch(error => { chart.textContent = error.message; statusLine.textContent = ""; });
+  </script>
+</body>
+</html>

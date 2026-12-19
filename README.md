@@ -1,1 +1,163 @@
-# board
+# Board
+
+Publish a measurement from CI and embed a line chart in an existing page. One
+Go binary serves the admin portal, HTTP API, preview page and standalone
+`widget.js`. PostgreSQL stores the datasets and their history.
+
+```html
+<div data-board="shop.latency"></div>
+<script src="https://board.example.org/widget.js" defer></script>
+```
+
+All charts, measurements and point metadata are public. Keep credentials and
+private build logs out of the data. See the [proposal](https://github.com/llgo-test/benchmarks/issues/65)
+for the LLGo Benchmarks integration.
+
+## Run locally
+
+Use Go 1.25 or newer and a dedicated PostgreSQL database. The database role
+needs permission to create tables and indexes. Use a fresh database for this
+version. The earlier benchmark prototype lacks owner IDs and first-write
+timestamps. Startup creates missing tables and indexes but does not migrate
+existing data.
+
+1. [Register a GitHub OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)
+   with homepage `http://127.0.0.1:8080` and callback
+   `http://127.0.0.1:8080/auth/github/callback`.
+2. Provide `BOARD_GITHUB_CLIENT_ID` and `BOARD_GITHUB_CLIENT_SECRET` through the
+   environment. Allow the app to read membership of the configured GitHub team.
+3. Set the database connection and a persistent token verification key. Generate the
+   key once, keep it separate from PostgreSQL, and reuse it across restarts.
+
+```sh
+export BOARD_DATABASE_URL='postgres://localhost/board?sslmode=disable'
+export BOARD_TOKEN_KEY="$(openssl rand -hex 32)"  # first setup only
+go build -o board .
+./board
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `BOARD_ADDR` | `127.0.0.1:8080` | HTTP listener |
+| `BOARD_BASE_URL` | `http://127.0.0.1:8080` | Public origin for OAuth callbacks and embed snippets |
+| `BOARD_GITHUB_ORG` | `goplus` | GitHub organization login |
+| `BOARD_GITHUB_TEAM` | `board` | Team slug within the organization |
+| `BOARD_GITHUB_CLIENT_ID`, `BOARD_GITHUB_CLIENT_SECRET` | Required | OAuth app credentials |
+| `BOARD_DATABASE_URL` | Required | PostgreSQL DSN |
+| `BOARD_TOKEN_KEY` | Required | 32 random bytes, hex encoded, for verifying Board tokens |
+
+For a public installation, set an HTTPS origin, register the corresponding
+callback, and terminate TLS at a proxy that preserves the original Host.
+Allow HTTP only for loopback development. Keep access logs free of credentials,
+including OAuth callback query strings. Set appropriate request and rate
+limits before exposing the service. In particular, `limit=0` reads an entire
+dataset and should be restricted for large datasets.
+
+## Create a dataset and authorize CI
+
+Open [Manage](http://127.0.0.1:8080/admin). Sign in with GitHub and create
+`shop.latency` with unit `ms` and series `East, West`. The ID is globally
+unique and must match `[a-z0-9][a-z0-9._-]{0,127}`. Supply 1–64 unique names.
+Their order defines the tuple layout. To change it, create a new dataset.
+
+Only active members of the configured team can enter the portal. Board uses
+[GitHub OAuth](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps)
+with PKCE and `read:org` to recheck [team membership](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user)
+on admin requests. Ownership is tied to the creator's numeric GitHub ID.
+Sessions last one hour and reside in memory on a single server. Restarting it
+requires signing in again.
+
+Use **Issue token** and save the value in your CI secret store as
+`BOARD_TOKEN`. The portal displays the secret once. Only a keyed HMAC-SHA-256
+digest and the token's ID, label, scope and lifecycle metadata are stored.
+Each token applies to one dataset. The API has no dataset creation or token
+management endpoint.
+
+| Permission | Effect |
+| --- | --- |
+| Insert | Write a new X, including a late measurement. Enabled by default. |
+| Rewrite | Never (default), within 168 hours of first insertion, or all history. |
+| Delete | Remove a single point by X. Disabled by default. |
+
+The default lifetime on the form is 90 days. A blank lifetime has no expiry.
+To rotate, issue another token, update the caller, verify a write and revoke
+the previous token. Revoke exposed tokens immediately. Changing
+`BOARD_TOKEN_KEY` invalidates every token in this installation.
+
+Team removal blocks future portal access. Existing Board tokens continue
+until they expire or are revoked. Plan token revocation before offboarding.
+This release has no automatic ownership transfer or team-removal webhook.
+
+## Publish and query points
+
+```sh
+base=http://127.0.0.1:8080
+curl -fsS "$base/v1/datasets/shop.latency/points" \
+  -H "Authorization: Bearer $BOARD_TOKEN" -H "Content-Type: application/json" \
+  --data '{"points":[
+    {"x":"build-40","order":40,"y":[33,36]},
+    {"x":"build-42","order":42,"y":[27.2,31.8],"meta":{"Release":"https://example.org/build/42"}},
+    {"x":"build-41","order":41,"y":[29,null]}
+  ]}'
+curl -fsS "$base/v1/datasets/shop.latency?limit=200"
+```
+
+Open [the chart](http://127.0.0.1:8080/?dataset=shop.latency). The three
+builds appear in order. A gap in West at build 41 marks the missing value.
+To fill it, use a token with rewrite permission to send the same X with
+`"y":[29,34]`.
+
+- `POST /v1/datasets/{id}/points` accepts 1–1000 points in a single transaction,
+  up to 8 MiB. A point has a unique nonempty `x` (up to 512 bytes), a number
+  or `null` for every series in `y`, an optional safe integer `order` and an
+  optional public object `meta` (up to 64 KiB).
+- Repeating the current tuple, metadata and effective order with insert or
+  rewrite permission succeeds without changing the row or extending the window.
+  A change replaces the entire tuple and metadata. Omitted metadata becomes
+  `{}`. Omitted order retains its previous value, or uses insertion sequence
+  for a new point. Use a consistent ordering strategy within a dataset.
+- `DELETE /v1/datasets/{id}/points?x=build-41` needs delete permission and
+  exactly one X. An absent point also succeeds.
+- Mutations return `204` on success. Invalid data returns `400`, an oversized
+  request `413`, invalid credentials `401`, and insufficient scope `403`.
+  API errors include an `error` field. Validation and permission errors that
+  identify a specific point also include its zero-based `index`.
+- `GET /v1/datasets/{id}` returns `{id,title,unit,series,points}` anonymously.
+  Use `?limit=N` for the latest N points (default 200), or repeat `x` up to
+  50 times to filter. Results are ordered oldest first with ties broken by X.
+
+## Embed
+
+Use one `<div data-board="…">` per chart and load the script once. Set
+`data-limit` to control history and `data-base` to override the API origin
+when hosting the script elsewhere. `data-type` defaults to `line`, the only
+supported chart. The script scans the DOM once and requests public data
+without cookies. Hover, tap or use the arrow keys to inspect a point.
+
+For custom filters, pass a GET response or an equivalent object to the
+renderer. Call it again to replace the chart. The host supplies the data
+in display order and performs any application-specific calculations.
+
+```js
+Board.render(document.getElementById("chart"), data, {
+  visible: [0, 1],
+  colors: ["#1764ce", "#018372"],
+  markers: ["build-40", "build-42"],
+  formatX: x => x,
+  formatValue: v => v.toFixed(1)
+})
+```
+
+## Test
+
+```sh
+go test ./...
+go vet ./...
+node --test widget.test.cjs
+BOARD_TEST_DATABASE_URL="$BOARD_DATABASE_URL" go test -race -count=1 ./...
+```
+
+The OAuth tests use a local fake GitHub service. PostgreSQL tests, including
+the full login-to-publish flow, require a development database with permission
+to create isolated test schemas. They are skipped when
+`BOARD_TEST_DATABASE_URL` is unset.
