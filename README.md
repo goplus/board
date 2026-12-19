@@ -10,8 +10,8 @@ Go binary serves the admin portal, HTTP API, preview page and standalone
 ```
 
 All charts, measurements and point metadata are public. Keep credentials and
-private build logs out of the data. See the [proposal](https://github.com/llgo-test/benchmarks/issues/65)
-for the LLGo Benchmarks integration.
+private build logs out of the data. The [Board proposal](https://github.com/goplus/board/issues/2)
+covers the data model and LLGo Benchmarks integration.
 
 ## Run locally
 
@@ -26,8 +26,9 @@ existing data.
    `http://127.0.0.1:8080/auth/github/callback`.
 2. Provide `BOARD_GITHUB_CLIENT_ID` and `BOARD_GITHUB_CLIENT_SECRET` through the
    environment. Allow the app to read membership of the configured GitHub team.
-3. Set the database connection and a persistent token verification key. Generate the
-   key once, keep it separate from PostgreSQL, and reuse it across restarts.
+3. Set the database connection and a persistent token verification key.
+   Generate the key once, keep it separate from PostgreSQL, and reuse it
+   across restarts.
 
 ```sh
 export BOARD_DATABASE_URL='postgres://localhost/board?sslmode=disable'
@@ -132,11 +133,22 @@ Use one `<div data-board="…">` per chart and load the script once. Set
 `data-limit` to control history and `data-base` to override the API origin
 when hosting the script elsewhere. `data-type` defaults to `line`, the only
 supported chart. The script scans the DOM once and requests public data
-without cookies. Hover, tap or use the arrow keys to inspect a point.
+without cookies. The default limit is 200. Set `data-limit="0"` for all points.
+Hover, tap or use the arrow keys to inspect a point.
+
+When hosting the script on a CDN, set `data-base` to the Board API origin.
+Omit the `/v1` suffix. Each container loads independently.
+
+```html
+<div data-board="shop.latency" data-base="https://board.example.org" data-limit="50"></div>
+<script src="https://cdn.example.org/widget.js" defer></script>
+```
 
 For custom filters, pass a GET response or an equivalent object to the
 renderer. Call it again to replace the chart. The host supplies the data
 in display order and performs any application-specific calculations.
+The example below assumes the script is loaded, the page has a
+`<div id="chart"></div>`, and `data` holds the dataset response.
 
 ```js
 Board.render(document.getElementById("chart"), data, {
@@ -147,6 +159,13 @@ Board.render(document.getElementById("chart"), data, {
   formatValue: v => v.toFixed(1)
 })
 ```
+
+The `visible` list contains zero-based series indices. The `colors` array
+uses the original series indices even when some lines are hidden. Give
+`markers` up to two exact X values to label A and B. The chart keeps the
+full X in the detail view even if `formatX` shortens the axis labels.
+For updates, fetch fresh data and call `Board.render` again. The widget
+does not poll or watch for new containers.
 
 ## Test
 
