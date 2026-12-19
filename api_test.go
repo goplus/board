@@ -182,6 +182,51 @@ func TestAPIHistory(t *testing.T) {
 	}
 }
 
+func TestDeletedPointKeepsHistory(t *testing.T) {
+	s := &service{db: testDB(t), key: []byte("test key")}
+	h := s.handler()
+	insert := testToken(t, s, "demo", grant{Insert: true})
+	del := testToken(t, s, "demo", grant{Delete: true})
+	recent := testToken(t, s, "demo", grant{Rewrite: "recent"})
+	full := testToken(t, s, "demo", grant{Rewrite: "all"})
+	const first = `{"x":"a","y":[1,2],"meta":{"note":"old"}}`
+	const second = `{"x":"b","y":[null,null],"order":42}`
+	checkAPI(t, h, "POST", endpoint, insert, batch(first+","+second), 204)
+	order := *getPoints(t, h, "?x=a")[0].Order
+	var created time.Time
+	if err := s.db.QueryRow("UPDATE board_points SET created_at=clock_timestamp()-interval '30 days' WHERE x='a' RETURNING created_at").Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []string{"a", "a", "b", "missing"} {
+		checkAPI(t, h, "DELETE", endpoint+"?x="+x, del, "", 204)
+	}
+	for _, query := range []string{"", "?x=a&x=b", "?limit=0"} {
+		if len(getPoints(t, h, query)) != 0 {
+			t.Fatalf("deleted point visible in %s", query)
+		}
+	}
+	// A stale retry must not resurrect a deleted X, even via another token.
+	checkAPI(t, h, "POST", endpoint, insert, batch(first), 403)
+	checkAPI(t, h, "POST", endpoint, recent, batch(first), 403)
+	const newPoint = `{"x":"missing","y":[4,5]}`
+	checkAPI(t, h, "POST", endpoint, insert, batch(newPoint+","+second), 403)
+	if len(getPoints(t, h, "")) != 0 {
+		t.Fatal("mixed batch was partially written")
+	}
+	checkAPI(t, h, "POST", endpoint, insert, batch(newPoint), 204)
+	checkAPI(t, h, "POST", endpoint, recent, batch(`{"x":"b","y":[null,null]}`), 204)
+	checkAPI(t, h, "POST", endpoint, full, batch(`{"x":"a","y":[5,6]}`), 204)
+	points := getPoints(t, h, "?x=a&x=b")
+	if len(points) != 2 || *points[0].Order != order || *points[1].Order != 42 || string(points[0].Meta) != "{}" {
+		t.Fatal("restoration changed order, retained metadata or lost an all-null tuple")
+	}
+	var restored time.Time
+	if err := s.db.QueryRow("SELECT created_at FROM board_points WHERE x='a'").Scan(&restored); err != nil || !created.Equal(restored) {
+		t.Fatalf("restoration reset first insertion time: %v", err)
+	}
+	checkAPI(t, h, "POST", endpoint, recent, batch(first), 403)
+}
+
 func TestAPIPagination(t *testing.T) {
 	s := &service{db: testDB(t), key: []byte("test key")}
 	h := s.handler()

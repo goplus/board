@@ -2,12 +2,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"net"
 	"net/http"
@@ -23,7 +25,9 @@ import (
 var schema string
 
 //go:embed index.html
-var index []byte
+var indexHTML string
+
+var preview = template.Must(template.New("preview").Parse(indexHTML))
 
 //go:embed widget.js
 var widget []byte
@@ -36,10 +40,15 @@ type service struct {
 }
 
 func (s *service) handler() http.Handler {
+	// Only the public embed origin depends on this installation.
+	var index bytes.Buffer
+	if err := preview.Execute(&index, s.baseURL); err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(index)
+		w.Write(index.Bytes())
 	})
 	mux.HandleFunc("GET /widget.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")

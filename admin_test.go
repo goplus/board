@@ -101,7 +101,20 @@ func TestPortal(t *testing.T) {
 	form.Set("days", "2")
 	form.Set("rewrite", "unknown")
 	visit("/admin/tokens", form, 400)
+	form.Set("delete", "1")
+	for _, mode := range []string{"none", "recent"} {
+		form.Set("rewrite", mode)
+		if !strings.Contains(visit("/admin/tokens", form, 400), "separate delete-only token") {
+			t.Fatal("missing advice for incompatible permissions")
+		}
+	}
+	form.Set("rewrite", "all")
+	visit("/admin/tokens", form, 201)
+	form.Del("insert")
 	form.Set("rewrite", "none")
+	visit("/admin/tokens", form, 201)
+	form.Del("delete")
+	form.Set("insert", "1")
 	getToken := func() string { return match(visit("/admin/tokens", form, 201), `id="secret">([^<]+)<`) }
 	token := getToken()
 	id := tokenID(token)

@@ -121,6 +121,17 @@ test("the readout retains exact values and narrow or nonnegative ranges have rea
   }
 });
 
+test("narrow Y ranges keep custom units and label each formatted value once", () => {
+  const formatValue = ms => (ms / 1000).toFixed(2);
+  for (const [high, expected] of [[1001, ["1.00"]], [1020, ["1.02", "1.01", "1.00"]]]) {
+    const root = new Element();
+    const points = [{x: "a", y: [1000]}, {x: "b", y: [high]}];
+    page().render(root, {title: "Latency", series: ["East"], unit: "s", points}, {formatValue});
+    assert.deepEqual(root.find("text").map(n => n.textContent), [...expected, "a", "b"]);
+    assert.equal(root.find("svg")[0].attrs["aria-valuetext"], "b, East " + formatValue(high));
+  }
+});
+
 test("standalone embeds read public datasets independently using the script origin or data-base", async () => {
   const hosts = [{board: "test"}, {board: "other", limit: "0", base: "https://other.test/"}]
     .map(dataset => Object.assign(new Element(), {dataset}));

@@ -50,9 +50,10 @@ go build -o board .
 For a public installation, set an HTTPS origin, register the corresponding
 callback, and terminate TLS at a proxy that preserves the original Host.
 Allow HTTP only for loopback development. Keep access logs free of credentials,
-including OAuth callback query strings. Set appropriate request and rate
-limits before exposing the service. In particular, `limit=0` reads an entire
-dataset and should be restricted for large datasets.
+including OAuth callback query strings. Set request and rate limits at the
+proxy. Both `limit=0` and large positive limits can return a whole dataset
+in memory. Check consumers before limiting full reads. The Benchmarks preview
+loads its run catalogs with `limit=0` even for a short chart history.
 
 ## Create a dataset and authorize CI
 
@@ -68,7 +69,7 @@ on admin requests. Ownership is tied to the creator's numeric GitHub ID.
 Sessions last one hour and reside in memory on a single server. Restarting it
 requires signing in again.
 
-Use **Issue token** and save the value in your CI secret store as
+Enter a token label, click **Issue token** and save the value in your CI secret store as
 `BOARD_TOKEN`. The portal displays the secret once. Only a keyed HMAC-SHA-256
 digest and the token's ID, label, scope and lifecycle metadata are stored.
 Each token applies to one dataset. The API has no dataset creation or token
@@ -80,33 +81,55 @@ management endpoint.
 | Rewrite | Never (default), within 168 hours of first insertion, or all history. |
 | Delete | Remove a single point by X. Disabled by default. |
 
+Use a separate delete-only token for cleanup. The portal only allows Insert
+and Delete together with **All history** rewrite access. To change permissions,
+issue a replacement token. All corrections and deletions use the data API.
+
 The default lifetime on the form is 90 days. A blank lifetime has no expiry.
 To rotate, issue another token, update the caller, verify a write and revoke
 the previous token. Revoke exposed tokens immediately. Changing
 `BOARD_TOKEN_KEY` invalidates every token in this installation.
 
-Team removal blocks future portal access. Existing Board tokens continue
-until they expire or are revoked. Plan token revocation before offboarding.
-This release has no automatic ownership transfer or team-removal webhook.
+### Owner handover
+
+Team removal blocks future portal access. Existing Board tokens remain valid
+until expiry or revocation. There is no automatic transfer or offboarding hook.
+
+1. Before departure, pause writers and have the owner revoke the dataset's
+   active tokens. Record the dataset ID and both numeric GitHub user IDs.
+2. Verify the replacement is an active team member. Have the database operator
+   lock the dataset row in a transaction, check the old owner, revoke any
+   remaining active tokens for that dataset and update `board_datasets.owner_id`.
+   Verify exactly one dataset changed before committing. For an emergency
+   revocation without a successor, set `board_tokens.revoked_at` to the
+   current time for unrevoked tokens of that dataset and leave ownership unchanged.
+3. Have the new owner sign in, issue fresh credentials and verify an identical
+   retry. Check the previous token returns `401` before resuming CI.
 
 ## Publish and query points
 
 ```sh
 base=http://127.0.0.1:8080
-curl -fsS "$base/v1/datasets/shop.latency/points" \
-  -H "Authorization: Bearer $BOARD_TOKEN" -H "Content-Type: application/json" \
+curl -fsS -w '%{http_code}\n' "$base/v1/datasets/shop.latency/points" \
+  -H "Authorization: Bearer $BOARD_TOKEN" \
+  -H 'Content-Type: application/json' \
   --data '{"points":[
+    {"x":"build-42","order":42,"y":[27.2,31.8],"meta":{"Release":"https://example.org/releases/42"}},
     {"x":"build-40","order":40,"y":[33,36]},
-    {"x":"build-42","order":42,"y":[27.2,31.8],"meta":{"Release":"https://example.org/build/42"}},
     {"x":"build-41","order":41,"y":[29,null]}
   ]}'
 curl -fsS "$base/v1/datasets/shop.latency?limit=200"
+curl -fsS "$base/v1/datasets/shop.latency?x=build-41&x=build-42"
 ```
 
 Open [the chart](http://127.0.0.1:8080/?dataset=shop.latency). The three
 builds appear in order. A gap in West at build 41 marks the missing value.
-To fill it, use a token with rewrite permission to send the same X with
-`"y":[29,34]`.
+Repeat the POST unchanged for a `204` retry. Filling the gap changes the
+tuple. Sending `{"points":[{"x":"build-41","order":41,"y":[29,34]}]}`
+returns `403` with an insert-only token. It returns `204` with a recent
+rewrite grant within 168 hours of first insertion or an all-history grant.
+The [interactive example](https://github.com/goplus/board/issues/2/artifacts/1)
+simulates these steps with embedded data.
 
 - `POST /v1/datasets/{id}/points` accepts 1–1000 points in a single transaction,
   up to 8 MiB. A point has a unique nonempty `x` (up to 512 bytes), a number
@@ -118,7 +141,11 @@ To fill it, use a token with rewrite permission to send the same X with
   `{}`. Omitted order retains its previous value, or uses insertion sequence
   for a new point. Use a consistent ordering strategy within a dataset.
 - `DELETE /v1/datasets/{id}/points?x=build-41` needs delete permission and
-  exactly one X. An absent point also succeeds.
+  exactly one X. It removes the point from reads and clears Y and metadata.
+  The service keeps X, order and first-write time. Restoring a deleted point
+  requires rewrite access within the original window or for all history,
+  even for an identical payload or a different token. Deleting a missing X
+  also succeeds and does not reserve a new X.
 - Mutations return `204` on success. Invalid data returns `400`, an oversized
   request `413`, invalid credentials `401`, and insufficient scope `403`.
   API errors include an `error` field. Validation and permission errors that
@@ -164,6 +191,11 @@ The `visible` list contains zero-based series indices. The `colors` array
 uses the original series indices even when some lines are hidden. Give
 `markers` up to two exact X values to label A and B. The chart keeps the
 full X in the detail view even if `formatX` shortens the axis labels.
+Both Y-axis ticks and point details use `formatValue`. For example, to display
+milliseconds as seconds, set `data.unit = "s"` and pass
+`formatValue: ms => (ms / 1000).toFixed(2)`. Repeated tick labels appear
+only once. The browser uses JavaScript Number precision. The host page
+provides any legend toggles and percentage calculations seen in the demo.
 For updates, fetch fresh data and call `Board.render` again. The widget
 does not poll or watch for new containers.
 

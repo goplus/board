@@ -223,7 +223,8 @@
             <label><input type="checkbox" name="insert" value="1" checked>Insert new points</label>
             <label><input type="checkbox" name="delete" value="1">Delete points</label>
           </div>
-          <p class="muted">Insert allows identical retries. Changing values, metadata or order requires rewrite access.</p>
+          <p class="muted">Insert allows identical retries. Changing values, metadata or order and restoring deleted points require rewrite access. The 7-day window always starts at first insertion.</p>
+          <p class="muted">For a delete-only token, clear Insert. Combining Insert and Delete requires the All history option.</p>
           <button>Issue token</button>
         </form>
       </div>

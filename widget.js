@@ -134,18 +134,24 @@
       width = plot.clientWidth;
       plot.replaceChildren();
       const ticksY = empty ? [] : Array.from({length: 5}, (_, i) => (max - (max - min) * i / 4) * scale);
-      // Nearly flat series may vary by less than the displayed unit's precision.
-      // In that case use the dataset's original unit and increase precision.
-      let labels = ticksY.map(v => Number.isFinite(v) ? format(+v.toPrecision(6)) : "");
-      for (let digits = 7; digits <= 17 && new Set(labels).size < labels.length; digits++) {
-        labels = ticksY.map(v => Number.isFinite(v) ? String(+v.toPrecision(digits)) : "");
+      // Only the default formatter can increase precision. A custom formatter
+      // may convert units, so it must see the same raw values as the readout.
+      let labels;
+      for (let digits = 6; digits <= 17; digits++) {
+        labels = ticksY.map(v => {
+          if (!Number.isFinite(v)) return "";
+          return options.formatValue ? String(format(v)) : String(+v.toPrecision(digits));
+        });
+        if (options.formatValue || new Set(labels).size === labels.length) break;
       }
       left = Math.min(width * 0.32, 13 + 7 * Math.max(0, ...labels.map(t => t.length)));
       if (empty) svg(plot, "text", {x: width / 2, y: 108, "text-anchor": "middle"}, "No measurements for this selection.");
       step = (width - left - 12) / Math.max(1, last);
+      const singleLabel = new Set(labels).size === 1;
       labels.forEach((label, i) => {
         const py = top + (bottom - top) * i / 4;
         svg(plot, "line", {x1: left, x2: width - 12, y1: py, y2: py, stroke: "#e1e9f2"});
+        if (!label || i !== (singleLabel ? 2 : labels.indexOf(label))) return;
         svg(plot, "text", {x: left - 9, y: py + 4, "text-anchor": "end"}, label);
       });
       const spacing = Math.max(64, 12 + 11 * Math.max(formatX(points[0].x).length, formatX(points[last].x).length));

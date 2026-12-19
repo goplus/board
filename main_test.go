@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"database/sql"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -69,6 +70,23 @@ func TestOrigin(t *testing.T) {
 	for _, s := range []string{"", "http://board.example.org", "https://user@board.example.org", "https://board.example.org/path", "https://board.example.org?x=y", "http://localhost.example.com", "https://host#fragment"} {
 		if validOrigin(s) {
 			t.Errorf("accepted %s", s)
+		}
+	}
+}
+
+func TestPreviewEmbedOrigin(t *testing.T) {
+	for _, base := range []string{"https://charts.example.org:8443", ""} {
+		h := (&service{baseURL: base}).handler()
+		r := httptest.NewRequest("GET", "http://internal.test/?dataset=shop.latency&limit=50", nil)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, `<pre data-base="`+base+`">`) ||
+			!strings.Contains(body, "code.dataset.base || location.origin") {
+			t.Errorf("preview did not supply the public embed origin %q", base)
+		}
+		if !strings.Contains(body, `<script src="/widget.js">`) || !strings.Contains(body, `fetch("/v1/datasets/"`) {
+			t.Error("preview should load its own widget and measurements from the current host")
 		}
 	}
 }

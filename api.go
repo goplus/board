@@ -122,7 +122,8 @@ func (s *service) read(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.QueryContext(r.Context(), `
 		SELECT row_to_json(p) FROM (
 			SELECT x, COALESCE(sort_order, seq) AS "order", y, meta
-			FROM board_points WHERE dataset_id = $1 AND ($2::text[] IS NULL OR x = ANY($2))
+			FROM board_points WHERE dataset_id = $1 AND y <> '[]'::jsonb
+				AND ($2::text[] IS NULL OR x = ANY($2))
 			ORDER BY COALESCE(sort_order, seq) DESC, x DESC LIMIT NULLIF($3::bigint, 0)
 		) p`, d.ID, pq.Array(xs), limit)
 	if err != nil {
@@ -329,7 +330,12 @@ func (s *service) deletePoint(w http.ResponseWriter, r *http.Request) {
 			apiError(w, 403, "delete permission required")
 			return false
 		}
-		_, err := tx.ExecContext(r.Context(), "DELETE FROM board_points WHERE dataset_id = $1 AND x = $2", r.PathValue("id"), q.Get("x"))
+		// Valid tuples have at least one entry, even when all values are null.
+		// Keep the identity, order and first-write time. A nonempty tuple for
+		// this X will be classified as a rewrite, even with a different token.
+		_, err := tx.ExecContext(r.Context(), `
+			UPDATE board_points SET y = '[]', meta = '{}'
+			WHERE dataset_id = $1 AND x = $2 AND y <> '[]'::jsonb`, r.PathValue("id"), q.Get("x"))
 		if err != nil {
 			apiError(w, 500, "cannot delete point")
 			return false

@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS board_tokens (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz,
     revoked_at timestamptz,
-    CHECK (can_insert OR rewrite <> 'none' OR can_delete)
+    CHECK (can_insert OR rewrite <> 'none' OR can_delete),
+    CHECK (NOT (can_insert AND can_delete) OR rewrite = 'all')
 );
 CREATE INDEX IF NOT EXISTS board_credentials ON board_tokens (dataset_id, created_at DESC);
 
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS board_points (
     x text COLLATE "C" NOT NULL,
     seq bigint GENERATED ALWAYS AS IDENTITY,
     sort_order bigint,
-    y jsonb NOT NULL,
+    y jsonb NOT NULL, -- [] marks a deleted point. A live tuple always has at least one slot.
     meta jsonb NOT NULL DEFAULT '{}',
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (dataset_id, x)

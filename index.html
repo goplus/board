@@ -72,7 +72,7 @@
     <p id="status" role="status"></p>
     <section hidden>
       <div class="row"><h2>Embed this chart</h2><button id="copy">Copy HTML</button></div>
-      <pre></pre>
+      <pre data-base="{{.}}"></pre>
       <p>Use one script per page. A separate div displays each dataset.</p>
     </section>
   </main>
@@ -107,8 +107,9 @@
       document.title = (data.title || data.id) + " · Board";
       statusLine.textContent = data.points.length + (data.points.length === 1 ? " point" : " points") + " · " + data.series.length + " series";
       const code = document.querySelector("pre");
+      const base = code.dataset.base || location.origin;
       code.textContent = '<div data-board="' + data.id + '" data-limit="' + limit + '"></div>\n' +
-        '<script src="' + location.origin + '/widget.js" defer><\/script>';
+        '<script src="' + base + '/widget.js" defer><\/script>';
       document.querySelector("section").hidden = false;
       document.querySelector("#copy").onclick = async function () {
         try {

@@ -126,6 +126,9 @@ func parseGrant(form url.Values) (grant, int, string) {
 	if !g.Insert && !g.Delete && g.Rewrite == "none" {
 		return grant{}, 0, "Grant at least one permission."
 	}
+	if g.Insert && g.Delete && g.Rewrite != "all" {
+		return grant{}, 0, "Use a separate delete-only token. Combining insert and delete requires permission to rewrite all history."
+	}
 	if !validText(strings.TrimSpace(form.Get("label")), 128) {
 		return grant{}, 0, "Enter a token name of up to 128 bytes."
 	}
