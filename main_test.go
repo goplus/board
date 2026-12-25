@@ -90,3 +90,20 @@ func TestPreviewEmbedOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestInvalidDatabaseURLRedacted(t *testing.T) {
+	t.Setenv("BOARD_BASE_URL", "https://board.release.example")
+	t.Setenv("BOARD_TOKEN_KEY", strings.Repeat("12", 32))
+	t.Setenv("BOARD_GITHUB_CLIENT_ID", "temporary")
+	t.Setenv("BOARD_GITHUB_CLIENT_SECRET", "temporary")
+	for _, dsn := range []string{
+		"postgres://qa:FAKE_SENTINEL@127.0.0.1:badport/board",
+		"postgres://qa:FAKE_SENTINEL%xx@127.0.0.1:41999/board",
+	} {
+		t.Setenv("BOARD_DATABASE_URL", dsn)
+		err := run()
+		if err == nil || !strings.Contains(err.Error(), "BOARD_DATABASE_URL") || strings.Contains(err.Error(), "FAKE_SENTINEL") {
+			t.Fatal("expected redacted config error")
+		}
+	}
+}

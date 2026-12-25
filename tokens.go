@@ -47,7 +47,8 @@ func (s *service) digest(raw string) []byte {
 }
 
 // issue returns the credential exactly once. Ownership is checked by the
-// INSERT itself, independently of any dataset selected on the previous page.
+// INSERT itself. Hold the ownership row through issuance so a concurrent
+// owner handover either revokes this token or prevents its creation.
 func (s *service) issue(ctx context.Context, owner int64, id, label string, g grant, days int) (string, error) {
 	var tag [idBytes]byte
 	var secret [secretBytes]byte
@@ -58,7 +59,7 @@ func (s *service) issue(ctx context.Context, owner int64, id, label string, g gr
 	result, err := s.db.ExecContext(ctx, `
 		INSERT INTO board_tokens (id, dataset_id, label, digest, can_insert, rewrite, can_delete, expires_at)
 		SELECT $1, id, $2, $3, $4, $5, $6, clock_timestamp() + NULLIF($7::integer, 0) * interval '24 hours'
-		FROM board_datasets WHERE id = $8 AND owner_id = $9`,
+		FROM board_datasets WHERE id = $8 AND owner_id = $9 FOR SHARE`,
 		publicID, label, s.digest(raw), g.Insert, g.Rewrite, g.Delete, days, id, owner)
 	if err != nil {
 		return "", err

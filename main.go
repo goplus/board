@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 //go:embed schema.sql
@@ -124,16 +126,21 @@ func run() error {
 	if dsn == "" {
 		return errors.New("set BOARD_DATABASE_URL")
 	}
-	db, err := sql.Open("postgres", dsn)
+	connector, err := pq.NewConnector(dsn)
 	if err != nil {
 		return errors.New("invalid BOARD_DATABASE_URL")
 	}
+	db := sql.OpenDB(connector)
 	defer db.Close()
 	db.SetMaxOpenConns(16)
 	initCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if _, err = db.ExecContext(initCtx, schema); err != nil {
-		return fmt.Errorf("initialize Board tables in a dedicated database: %w", err)
+		var pg *pq.Error
+		if errors.As(err, &pg) {
+			return fmt.Errorf("cannot initialize Board database (SQLSTATE %s)", pg.Code)
+		}
+		return errors.New("cannot initialize Board database")
 	}
 	s.db = db
 	srv := &http.Server{Addr: env("BOARD_ADDR", "127.0.0.1:8080"), Handler: s.handler(),
