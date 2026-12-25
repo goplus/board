@@ -15,8 +15,9 @@ covers the data model and LLGo Benchmarks integration.
 
 ## Run locally
 
-Use Go 1.25 or newer and a dedicated PostgreSQL database. The database role
-needs permission to create tables and indexes. Use a fresh database for this
+The module supports Go 1.25 or newer. The `toolchain` directive in `go.mod`
+selects Go 1.27.5 for CI and releases. Use a dedicated PostgreSQL database.
+The role needs permission to create tables and indexes. Use a fresh database for this
 version. The earlier benchmark prototype lacks owner IDs and first-write
 timestamps. Startup creates missing tables and indexes but does not migrate
 existing data.
@@ -39,21 +40,79 @@ go build -o board .
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `BOARD_ENV` | `auto` | Set to `production` to require a public HTTPS origin even on a loopback listener |
 | `BOARD_ADDR` | `127.0.0.1:8080` | HTTP listener |
-| `BOARD_BASE_URL` | `http://127.0.0.1:8080` | Public origin for OAuth callbacks and embed snippets |
+| `BOARD_BASE_URL` | `http://` plus the loopback listener in local development | Public origin for OAuth callbacks and embed snippets |
 | `BOARD_GITHUB_ORG` | `goplus` | GitHub organization login |
 | `BOARD_GITHUB_TEAM` | `board` | Team slug within the organization |
 | `BOARD_GITHUB_CLIENT_ID`, `BOARD_GITHUB_CLIENT_SECRET` | Required | OAuth app credentials |
-| `BOARD_DATABASE_URL` | Required | PostgreSQL DSN |
+| `BOARD_DATABASE_URL` | Required | PostgreSQL DSN. Board defaults `connect_timeout` to five seconds if omitted or zero. |
 | `BOARD_TOKEN_KEY` | Required | 32 random bytes, hex encoded, for verifying Board tokens |
 
-For a public installation, set an HTTPS origin, register the corresponding
-callback, and terminate TLS at a proxy that preserves the original Host.
-Allow HTTP only for loopback development. Keep access logs free of credentials,
-including OAuth callback query strings. Set request and rate limits at the
+## Production deployment
+
+For a TLS proxy on the same host, start with the following settings. Replace
+the example domain and supply the four required variables from the table
+above through your deployment environment.
+
+```sh
+export BOARD_ENV=production
+export BOARD_ADDR=127.0.0.1:8080
+export BOARD_BASE_URL=https://board.example.org
+```
+
+In `auto` mode, binding to a non-loopback address (including `:8080` or
+`0.0.0.0:8080`) also requires an explicit non-loopback HTTPS origin.
+Set `production` behind a local proxy because Board cannot infer that a
+loopback listener is exposed externally. Use a dedicated origin without a
+path, query or fragment. Register `https://board.example.org/auth/github/callback`
+with the OAuth app and verify its access to the configured team. Terminate
+TLS at the proxy, preserve the original Host and restrict direct access to
+the HTTP listener.
+
+Monitor the service with `GET` or `HEAD` on these endpoints. Both are
+anonymous and disable caching.
+
+| Endpoint | Meaning |
+| --- | --- |
+| `/healthz` | Liveness. Returns `200` while the HTTP handler is responsive, including during a database outage. |
+| `/readyz` | Readiness. A PostgreSQL ping has a two-second deadline. Returns `200` on success and `503` on failure or timeout. |
+
+Use readiness to route traffic and liveness for process restarts. Neither
+probe checks GitHub access. Verify a real team login before going live.
+Keep credentials and OAuth callback query strings out of access logs.
+Set request and rate limits at the
 proxy. Both `limit=0` and large positive limits can return a whole dataset
 in memory. Check consumers before limiting full reads. The Benchmarks preview
 loads its run catalogs with `limit=0` even for a short chart history.
+
+## Linux releases
+
+Branch and pull request CI runs the Go, PostgreSQL and frontend tests, then
+builds two standalone Linux binaries and a SHA-256 manifest. It starts the
+AMD64 binary and checks both probes against PostgreSQL. The Actions
+artifact `board-linux-<commit>` is retained for seven days. To build the same
+files locally with the release toolchain, run `./scripts/build-release.sh`
+from the repository root with Bash and `sha256sum` installed. Output goes to
+`dist/`.
+
+To publish a release, push a stable version tag such as `v0.1.0` on the
+intended commit. The [release workflow](.github/workflows/release.yml) runs
+the same checks for the tag, verifies the downloaded files and confirms
+the remote tag still points to the tested commit. Only the publish job
+has permission to create a GitHub Release. Branch pushes, pull requests and
+prerelease tags do not publish releases.
+
+Download `board-linux-amd64`, `board-linux-arm64` and `SHA256SUMS` from the
+same release into one directory. Verify them before running the binary
+for the server's architecture.
+
+```sh
+sha256sum -c SHA256SUMS
+# On x86-64 use board-linux-amd64. On AArch64 use board-linux-arm64.
+chmod +x board-linux-amd64
+./board-linux-amd64
+```
 
 ## Create a dataset and authorize CI
 
