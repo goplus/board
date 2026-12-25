@@ -67,7 +67,9 @@ Only active members of the configured team can enter the portal. Board uses
 with PKCE and `read:org` to recheck [team membership](https://docs.github.com/en/rest/teams/members#get-team-membership-for-a-user)
 on admin requests. Ownership is tied to the creator's numeric GitHub ID.
 Sessions last one hour and reside in memory on a single server. Restarting it
-requires signing in again.
+requires signing in again. Pending sign-ins expire after 10 minutes. When
+4,096 are pending, a new attempt replaces the oldest one. Anyone returning
+from GitHub with an expired or replaced attempt must start again.
 
 Enter a token label, click **Issue token** and save the value in your CI secret store as
 `BOARD_TOKEN`. The portal displays the secret once. Only a keyed HMAC-SHA-256
@@ -204,7 +206,7 @@ does not poll or watch for new containers.
 ```sh
 go test ./...
 go vet ./...
-node --test widget.test.cjs
+node --test widget.test.cjs preview.test.cjs
 BOARD_TEST_DATABASE_URL="$BOARD_DATABASE_URL" go test -race -count=1 ./...
 ```
 

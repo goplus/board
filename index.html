@@ -101,8 +101,14 @@
       if (!form.checkValidity()) throw new Error("Invalid dataset ID.");
       statusLine.textContent = "Loading points…";
       const response = await fetch("/v1/datasets/" + encodeURIComponent(id) + "?limit=" + limit, {credentials: "omit"});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Cannot load dataset.");
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (typeof data?.error === "string" && data.error.trim()) throw new Error(data.error);
+        throw new Error("Cannot load dataset (HTTP " + response.status + ").");
+      }
+      if (!Array.isArray(data?.points) || !Array.isArray(data?.series)) {
+        throw new Error("Invalid dataset response (HTTP " + response.status + ").");
+      }
       Board.render(chart, data);
       document.title = (data.title || data.id) + " · Board";
       statusLine.textContent = data.points.length + (data.points.length === 1 ? " point" : " points") + " · " + data.series.length + " series";

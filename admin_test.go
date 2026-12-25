@@ -109,10 +109,16 @@ func TestPortal(t *testing.T) {
 		}
 	}
 	form.Set("rewrite", "all")
-	visit("/admin/tokens", form, 201)
+	if !strings.Contains(visit("/admin/tokens", form, 201), "<span>Expires ") {
+		t.Fatal("missing token expiration")
+	}
 	form.Del("insert")
 	form.Set("rewrite", "none")
-	visit("/admin/tokens", form, 201)
+	form.Del("days")
+	if !strings.Contains(visit("/admin/tokens", form, 201), "<span>No expiration</span>") {
+		t.Fatal("missing label for a token without expiration")
+	}
+	form.Set("days", "2")
 	form.Del("delete")
 	form.Set("insert", "1")
 	getToken := func() string { return match(visit("/admin/tokens", form, 201), `id="secret">([^<]+)<`) }
@@ -143,6 +149,9 @@ func TestPortal(t *testing.T) {
 	checkAPI(t, h, "POST", endpoint, next, batch(`{"x":"build-41","y":[29,34]}`), 204)
 	if _, err := s.db.Exec("UPDATE board_tokens SET expires_at=now() WHERE id=$1", tokenID(next)); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(visit("/admin?dataset=demo", nil, 200), "<span>Expired ") {
+		t.Fatal("missing expired token date")
 	}
 	checkAPI(t, h, "POST", endpoint, next, sample, 401)
 	visit("/admin/logout", url.Values{"csrf": {csrf}}, 200)

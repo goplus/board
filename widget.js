@@ -2,6 +2,7 @@
 (() => {
   "use strict";
   const origin = new URL(document.currentScript.src || location.href).origin;
+  const observers = new WeakMap();
   const palette = ["#1764ce", "#018372", "#bd5612", "#8644c8", "#c82e63", "#537719", "#147993", "#5a6380"];
   const css = `
     :host { all: initial; display: block; font: 13px/1.5 system-ui, sans-serif; color: #23374f; background: white; overflow-wrap: anywhere }
@@ -63,6 +64,8 @@
     const title = data.title || data.id;
     const host = document.createElement("div");
     host.className = "board-chart";
+    observers.get(element)?.disconnect();
+    observers.delete(element);
     element.replaceChildren(host);
     const root = host.attachShadow({mode: "open"});
     add(root, "style", css);
@@ -205,7 +208,12 @@
       inspect(keys[event.key]);
     });
     draw();
-    new ResizeObserver(draw).observe(plot);
+    const observer = new ResizeObserver(() => {
+      // Ignore notifications queued before the chart was replaced.
+      if (observers.get(element) === observer) draw();
+    });
+    observers.set(element, observer);
+    observer.observe(plot);
   }
 
   async function embed(element) {

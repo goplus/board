@@ -186,7 +186,7 @@
               </div>
               <p class="muted">
                 <span>Issued {{.Created}}</span>
-                <span>{{if and .Expires (ne .Expires "Never")}}{{if eq .Status "expired"}}Expired{{else}}Expires{{end}} {{.Expires}}{{else}}No expiration{{end}}</span>
+                <span>{{if .Expires}}{{if eq .Status "expired"}}Expired{{else}}Expires{{end}} {{.Expires}}{{else}}No expiration{{end}}</span>
               </p>
             </div>
             {{if eq .Status "active"}}

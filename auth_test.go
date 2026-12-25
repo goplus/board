@@ -243,3 +243,72 @@ func TestGitHubFailureInvalidatesSession(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubPendingCapacity(t *testing.T) {
+	h := newLoginTest(t)
+	oldest := h.begin(t)
+	second := h.begin(t)
+	for i := 2; i < maxPendingLogins; i++ {
+		h.begin(t)
+	}
+	// A full set of abandoned attempts must not prevent a new sign-in.
+	newest := h.begin(t)
+	h.mu.Lock()
+	n := len(h.pending)
+	h.mu.Unlock()
+	if n != maxPendingLogins {
+		t.Fatalf("got %d pending attempts, want %d", n, maxPendingLogins)
+	}
+	for _, tc := range []struct {
+		callback *http.Request
+		status   int
+	}{
+		{oldest, http.StatusBadRequest},
+		{second, http.StatusSeeOther},
+		{newest, http.StatusSeeOther},
+		{newest, http.StatusBadRequest},
+	} {
+		w := httptest.NewRecorder()
+		h.mux.ServeHTTP(w, tc.callback)
+		if w.Code != tc.status {
+			t.Fatalf("callback returned %d, want %d", w.Code, tc.status)
+		}
+	}
+}
+
+func TestGitHubPendingCleanup(t *testing.T) {
+	h := newLoginTest(t)
+	check := func(want int) {
+		t.Helper()
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if len(h.pending) != want || h.pendingOrder.Len() != want {
+			t.Fatalf("got %d attempts and %d queue entries, want %d", len(h.pending), h.pendingOrder.Len(), want)
+		}
+	}
+	first := h.begin(t)
+	// Restarting sign-in from the same browser supersedes its first attempt.
+	r := httptest.NewRequest("GET", "/auth/github", nil)
+	r.AddCookie(first.Cookies()[0])
+	w := httptest.NewRecorder()
+	h.mux.ServeHTTP(w, r)
+	check(1)
+	restart := httptest.NewRequest("POST", "/admin/logout", nil)
+	restart.AddCookie(authCookie(t, w, "__Host-board_oauth", loginTTL))
+	h.logout(httptest.NewRecorder(), restart)
+	check(0)
+
+	expired := h.begin(t)
+	key := h.cookie(expired, "oauth")
+	h.mu.Lock()
+	entry := h.pending[key]
+	entry.expires = time.Now()
+	h.pending[key] = entry
+	h.sweeper.Stop()
+	h.mu.Unlock()
+	h.sweep()
+	check(0)
+
+	h.login(t)
+	check(0)
+}

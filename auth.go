@@ -1,6 +1,7 @@
 package main
 
 import (
+	"container/list"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	callbackPath = "/auth/github/callback"
-	loginTTL     = 10 * time.Minute
-	sessionTTL   = time.Hour
+	callbackPath     = "/auth/github/callback"
+	loginTTL         = 10 * time.Minute
+	maxPendingLogins = 4096
+	sessionTTL       = time.Hour
 )
 
 type identity struct {
@@ -30,6 +32,7 @@ type identity struct {
 type loginAttempt struct {
 	state, verifier string
 	expires         time.Time
+	entry           *list.Element
 }
 
 type adminSession struct {
@@ -44,10 +47,11 @@ type githubAuth struct {
 	clientID, clientSecret, baseURL, org, team string
 	oauthBase, apiBase                         string
 
-	mu       sync.Mutex
-	pending  map[string]loginAttempt
-	sessions map[string]adminSession
-	sweeper  *time.Timer
+	mu           sync.Mutex
+	pending      map[string]loginAttempt
+	pendingOrder list.List // Cookie handles, oldest first.
+	sessions     map[string]adminSession
+	sweeper      *time.Timer
 }
 
 func (a *githubAuth) routes(mux *http.ServeMux) {
@@ -75,6 +79,17 @@ func (a *githubAuth) scheduleSweep() {
 	}
 }
 
+// takePending consumes a single-use attempt and removes it from the eviction
+// queue. Callers hold mu, including when abandoning or expiring an attempt.
+func (a *githubAuth) takePending(key string) (loginAttempt, bool) {
+	attempt, ok := a.pending[key]
+	if ok {
+		delete(a.pending, key)
+		a.pendingOrder.Remove(attempt.entry)
+	}
+	return attempt, ok
+}
+
 // Request handlers check deadlines independently of this memory cleanup.
 func (a *githubAuth) sweep() {
 	a.mu.Lock()
@@ -82,7 +97,7 @@ func (a *githubAuth) sweep() {
 	now := time.Now()
 	for key, attempt := range a.pending {
 		if !now.Before(attempt.expires) {
-			delete(a.pending, key)
+			a.takePending(key)
 		}
 	}
 	for key, session := range a.sessions {
@@ -127,14 +142,15 @@ func (a *githubAuth) setCookie(w http.ResponseWriter, name, value string, ttl ti
 
 func (a *githubAuth) start(w http.ResponseWriter, r *http.Request) {
 	key := authNonce()
-	attempt := loginAttempt{authNonce(), authNonce(), time.Now().Add(loginTTL)}
+	attempt := loginAttempt{state: authNonce(), verifier: authNonce(), expires: time.Now().Add(loginTTL)}
 	a.mu.Lock()
-	delete(a.pending, a.cookie(r, "oauth"))
-	if len(a.pending) >= 4096 {
-		a.mu.Unlock()
-		http.Error(w, "Too many pending sign-ins. Try again later.", http.StatusTooManyRequests)
-		return
+	a.takePending(a.cookie(r, "oauth"))
+	// Abandoned attempts must not prevent everyone else from signing in.
+	// Retain the newest attempts without trusting client-supplied IP headers.
+	if len(a.pending) >= maxPendingLogins {
+		a.takePending(a.pendingOrder.Front().Value.(string))
 	}
+	attempt.entry = a.pendingOrder.PushBack(key)
 	a.pending[key] = attempt
 	a.scheduleSweep()
 	a.mu.Unlock()
@@ -153,8 +169,7 @@ func (a *githubAuth) start(w http.ResponseWriter, r *http.Request) {
 func (a *githubAuth) callback(w http.ResponseWriter, r *http.Request) {
 	key := a.cookie(r, "oauth")
 	a.mu.Lock()
-	attempt, ok := a.pending[key]
-	delete(a.pending, key)
+	attempt, ok := a.takePending(key)
 	a.mu.Unlock()
 	a.setCookie(w, "oauth", "", -time.Second)
 	q, err := url.ParseQuery(r.URL.RawQuery)
@@ -271,7 +286,7 @@ func (a *githubAuth) current(w http.ResponseWriter, r *http.Request) (identity, 
 func (a *githubAuth) logout(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	delete(a.sessions, a.cookie(r, "session"))
-	delete(a.pending, a.cookie(r, "oauth"))
+	a.takePending(a.cookie(r, "oauth"))
 	a.mu.Unlock()
 	a.setCookie(w, "session", "", -time.Second)
 	a.setCookie(w, "oauth", "", -time.Second)

@@ -28,7 +28,7 @@ class Element {
   }
 }
 
-function page(containers = [], fetch) {
+function page(containers = [], fetch, observed = new Map()) {
   const window = {};
   vm.runInNewContext(source, {
     window, URL, fetch,
@@ -38,7 +38,11 @@ function page(containers = [], fetch) {
       createElementNS: (_, name) => new Element(name),
       querySelectorAll: selector => { assert.equal(selector, "[data-board]"); return containers; },
     },
-    ResizeObserver: class { observe() {} },
+    ResizeObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe(plot) { this.plot = plot; observed.set(plot, this.callback); }
+      disconnect() { observed.delete(this.plot); }
+    },
   });
   return window.Board;
 }
@@ -79,6 +83,29 @@ test("render keeps input order, formats only X labels and replaces stale content
   board.render(root, {...data, points: []});
   assert.equal(root.find("svg").length, 0);
   assert.match(root.find("p")[0].textContent, /No measurements/);
+});
+
+test("replacing or clearing a chart disconnects only its own resize observer", () => {
+  const observed = new Map();
+  const board = page([], undefined, observed);
+  const a = new Element(), b = new Element();
+  board.render(a, data);
+  board.render(b, data);
+  const [old] = a.find("svg");
+  const [other] = b.find("svg");
+  const queued = observed.get(old);
+  const [path] = old.find("path");
+
+  board.render(a, data);
+  assert.equal(observed.has(old), false);
+  assert.ok(observed.has(a.find("svg")[0]));
+  old.clientWidth = 0;
+  queued();
+  assert.equal(old.find("path")[0], path);
+
+  board.render(a, {...data, points: []});
+  assert.equal(observed.size, 1);
+  assert.ok(observed.has(other));
 });
 
 test("shared pointer and keyboard cursor exposes text and only safe links", () => {
