@@ -97,11 +97,19 @@ from the repository root with Bash and `sha256sum` installed. Output goes to
 `dist/`.
 
 To publish a release, push a stable version tag such as `v0.1.0` on the
-intended commit. The [release workflow](.github/workflows/release.yml) runs
-the same checks for the tag, verifies the downloaded files and confirms
-the remote tag still points to the tested commit. Only the publish job
-has permission to create a GitHub Release. Branch pushes, pull requests and
-prerelease tags do not publish releases.
+intended commit, or create that tag when publishing a release on GitHub.
+The [release workflow](.github/workflows/release.yml) tests the tagged commit,
+verifies the downloaded files and confirms the remote tag still points to
+that commit. Only the publish job has write access. Branch pushes, pull
+requests and prerelease tags do not publish releases.
+
+For a new tag without a release, the workflow creates one with generated
+notes. For an existing published release, it preserves the title and notes
+and uploads only missing files. A retry skips files whose SHA-256 matches.
+If an existing file is incomplete or has a different digest, the job stops
+before uploading anything. It never replaces files or publishes a draft.
+If the repository enforces immutable releases, push the tag alone so the
+workflow can attach the files before publishing.
 
 Download `board-linux-amd64`, `board-linux-arm64` and `SHA256SUMS` from the
 same release into one directory. Verify them before running the binary
@@ -266,6 +274,7 @@ does not poll or watch for new containers.
 go test ./...
 go vet ./...
 node --test widget.test.cjs preview.test.cjs
+./scripts/test-publish-release.sh
 BOARD_TEST_DATABASE_URL="$BOARD_DATABASE_URL" go test -race -count=1 ./...
 ```
 

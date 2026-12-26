@@ -54,6 +54,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race -count=1 -v ./...
       - run: node --test widget.test.cjs preview.test.cjs
+      - run: ./scripts/test-publish-release.sh
       - run: ./scripts/build-release.sh
       - name: Smoke test the packaged server
         env:
