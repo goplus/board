@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Board · Manage datasets</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f6f8fb; color: #17283e; font: 14px/1.5 system-ui, sans-serif; overflow-wrap: anywhere }
+    header { background: white; border-bottom: 1px solid #dfe6ef }
+    .wrap { max-width: 1140px; margin: auto; padding: 0 24px }
+    .row, nav, .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 12px }
+    .between { justify-content: space-between }
+    header .wrap { min-height: 72px; gap: 24px }
+    .brand { color: #17283e; font-size: 23px; font-weight: 720; letter-spacing: -.8px; gap: 9px }
+    .brand svg { background: #174e55; padding: 7px; border-radius: 9px }
+    nav { gap: 4px }
+    nav a { padding: 7px 12px; color: #52657c; border-radius: 7px }
+    nav a[aria-current], nav a:hover, aside a[aria-current] { color: #105451; background: #e4f3ef }
+    .account { margin-left: auto; font-size: 13px; color: #52657c }
+    main.wrap { padding-block: 34px 60px }
+    a { color: #0c6863; text-decoration: none; font-weight: 600 }
+    a:hover { color: #094743 }
+    h1, h2, p, pre, ul { margin: 0 }
+    h1 { font-size: 24px; letter-spacing: -.6px; line-height: 1.25 }
+    h2 { font-size: 17px; letter-spacing: -.25px }
+    p, small, .muted { color: #52657c; font-weight: 400 }
+    small, .muted { font-size: 13px }
+    .stack > :not([type=hidden]) + * { margin-top: 16px }
+    .card, .message { border: 1px solid #dfe6ef; border-radius: 13px; padding: 24px; background: white }
+    .login { margin: 6vh auto; max-width: 440px; padding: 32px }
+    .message { padding: 14px 18px; margin-bottom: 20px; background: #edf9f5; color: #13564a; border-color: #bfdfd8 }
+    .error { color: #9c332b; background: #fff3f1; border-color: #f3cdc7 }
+    .workspace { display: grid; grid-template-columns: minmax(210px, 26%) minmax(0, 1fr); align-items: start; gap: 24px }
+    aside { padding-top: 8px; min-width: 0 }
+    aside h2 { font-size: 15px }
+    aside ul { padding: 0; list-style: none; max-height: 70vh; overflow: auto }
+    aside li a { display: block; padding: 10px 12px; border-radius: 8px; color: #35485f }
+    aside li a:hover { background: #eaf0f6 }
+    aside li code { display: block; font-size: 12px; font-weight: 400; color: #52657c }
+    aside .row { padding-inline: 8px }
+    .button, button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font: inherit; font-weight: 600; color: white; background: #174e55; border: 1px solid transparent; border-radius: 8px; padding: 9px 16px }
+    .button:hover, button:hover { color: white; background: #116863 }
+    .secondary { background: white; border-color: #cdd7e3; color: #314760; padding: 6px 12px; font-size: 13px }
+    .secondary:hover { background: #f1f5f8; color: #17283e }
+    .danger { color: #aa3125; border-color: #efcfc9 }
+    .danger:hover { color: #8d2921; background: #fff3f1 }
+    :focus-visible { outline: 3px solid #16766c; outline-offset: 3px }
+    .fields { display: grid; grid-template-columns: 2fr 1fr; gap: 16px }
+    label { display: block; font-weight: 600 }
+    input:not([type=checkbox]), select { margin: 6px 0 3px; display: block; width: 100%; min-width: 0; font: inherit; font-weight: 400; background: white; color: inherit; border: 1px solid #cdd7e3; height: 42px; padding: 0 12px; border-radius: 8px }
+    input[type=checkbox] { margin: 0; accent-color: #116863; width: 16px; height: 16px; vertical-align: middle }
+    .permissions { display: flex; flex-wrap: wrap; gap: 10px 26px }
+    .permissions label { display: flex; align-items: center; gap: 8px; cursor: pointer }
+    .permissions + .muted { margin-top: 6px }
+    code, pre { font-family: ui-monospace, monospace; font-size: 13px }
+    pre { overflow-wrap: anywhere; white-space: pre-wrap; background: #152b3c; color: #d7f8ee; border-radius: 8px; margin-block: 10px; padding: 14px; -webkit-user-select: all; user-select: all }
+    summary { color: #0c6863; cursor: pointer; font-weight: 600 }
+    .tags { gap: 5px }
+    .tag { border-radius: 6px; background: #f0f3f8; padding: 3px 8px; font-size: 13px; color: #405671 }
+    .token { border-top: 1px solid #e4eaf1; padding-top: 16px; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px }
+    .token p, .token .tags { margin-top: 6px }
+    .token p { display: flex; gap: 2px 16px; flex-wrap: wrap }
+    .status { font-size: 12px; font-weight: 600; text-transform: capitalize; padding: 2px 8px; background: #eef1f6; color: #516278; border-radius: 12px }
+    .active { background: #e0f6ec; color: #16624d }
+    @media (max-width: 760px) {
+      .wrap { padding-inline: 14px }
+      header .wrap { gap: 8px; padding-block: 12px }
+      nav a { padding: 6px 9px }
+      .account { flex-basis: 100%; justify-content: space-between }
+      main.wrap { padding-top: 18px }
+      .workspace { grid-template-columns: minmax(0, 1fr); gap: 16px }
+      aside ul { max-height: 180px }
+      .card { padding: 16px }
+      .fields { grid-template-columns: minmax(0, 1fr) }
+      input:not([type=checkbox]), select { font-size: 16px }
+      h1 { font-size: 21px }
+      .token { flex-wrap: wrap }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <a class="brand" href="/">
+        <svg width="36" height="36" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M2 16L8 9L14 12L22 3" fill="none" stroke="#92efd4" stroke-width="2.6"/>
+          <path d="M2 21L9 16L15 18L22 11" fill="none" stroke="white" stroke-width="2.6"/>
+        </svg>
+        Board
+      </a>
+      <nav aria-label="Board">
+        <a href="/">Preview</a>
+        <a href="/admin" aria-current="page">Manage</a>
+      </nav>
+      {{if .Login}}
+      <form class="row account" action="/admin/logout" method="post">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <span>@{{.Login}}</span>
+        <button class="secondary">Sign out</button>
+      </form>
+      {{end}}
+    </div>
+  </header>
+  <main class="wrap">
+    {{if .Error}}<div class="message error" role="alert">{{.Error}}</div>{{end}}
+    {{if not .Login}}
+    <section class="card login stack">
+      <h1>Welcome to Board</h1>
+      <p>Sign in to create public datasets and manage the API tokens that publish your measurements.</p>
+      <a class="button" href="/auth/github">Sign in with GitHub</a>
+      <p class="muted">Only active members of the designated GitHub team can manage datasets. Anyone can <a href="/">preview a dataset</a>.</p>
+    </section>
+    {{else}}
+    {{if .Secret}}
+    <section class="message" aria-label="New token">
+      <h2>Copy this token now</h2>
+      <p>Click the token to select it, then copy it into your CI secret store. Board shows it only once.</p>
+      <pre tabindex="0" id="secret">{{.Secret}}</pre>
+      <p>Keep it out of source code, logs, URLs and public charts. Revoke it immediately if exposed.</p>
+    </section>
+    {{end}}
+    <div class="workspace">
+      <aside class="stack">
+        <div class="row between">
+          <h2>My datasets <span class="muted">({{len .Datasets}})</span></h2>
+          <a class="button secondary" href="/admin">+ New</a>
+        </div>
+        {{if .Datasets}}
+        <ul>
+          {{range .Datasets}}
+          <li>
+            <a href="/admin?dataset={{.ID}}" {{if and $.Selected (eq $.Selected.ID .ID)}}aria-current="true"{{end}}>
+              {{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}
+              {{if and .Title (ne .Title .ID)}}<code>{{.ID}}</code>{{end}}
+            </a>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p>Datasets you create will appear here.</p>
+        {{end}}
+      </aside>
+
+      {{with .Selected}}
+      <div class="stack">
+        <section class="card stack">
+          <div class="row between">
+            <div>
+              <h1>{{if .Title}}{{.Title}}{{else}}{{.ID}}{{end}}</h1>
+              {{if and .Title (ne .Title .ID)}}<code class="muted">{{.ID}}</code>{{end}}
+            </div>
+            <a class="button secondary" href="/?dataset={{.ID}}">Preview chart →</a>
+          </div>
+          <div class="row tags">
+            <span class="muted">Series{{if .Unit}} ({{.Unit}}){{end}}</span>
+            {{range .Series}}<span class="tag">{{.}}</span>{{end}}
+          </div>
+          <details>
+            <summary>Embed this chart</summary>
+            <pre tabindex="0">&lt;div data-board="{{.ID}}"&gt;&lt;/div&gt;
+&lt;script src="{{$.BaseURL}}/widget.js" defer&gt;&lt;/script&gt;</pre>
+            <p class="muted">Include the script once per page. This chart and its metadata are public.</p>
+          </details>
+        </section>
+
+        <section class="card stack">
+          <div class="row between">
+            <h2>API tokens</h2>
+            {{if $.Tokens}}<a href="#issue">Issue token ↓</a>{{end}}
+          </div>
+          {{range $.Tokens}}
+          <div class="token">
+            <div>
+              <div class="row">
+                <strong>{{.Label}}</strong>
+                <span class="status {{.Status}}">{{.Status}}</span>
+              </div>
+              <code class="muted">{{.ID}}</code>
+              <div class="row tags">
+                {{if .Insert}}<span class="tag">Insert</span>{{end}}
+                {{if eq .Rewrite "recent"}}<span class="tag">Rewrite within 7 days</span>{{end}}
+                {{if eq .Rewrite "all"}}<span class="tag">Rewrite all history</span>{{end}}
+                {{if .Delete}}<span class="tag">Delete</span>{{end}}
+              </div>
+              <p class="muted">
+                <span>Issued {{.Created}}</span>
+                <span>{{if .Expires}}{{if eq .Status "expired"}}Expired{{else}}Expires{{end}} {{.Expires}}{{else}}No expiration{{end}}</span>
+              </p>
+            </div>
+            {{if eq .Status "active"}}
+            <form action="/admin/revoke" method="post">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <input type="hidden" name="dataset" value="{{$.Selected.ID}}">
+              <input type="hidden" name="token" value="{{.ID}}">
+              <button class="secondary danger" aria-label="Revoke {{.Label}}">Revoke</button>
+            </form>
+            {{end}}
+          </div>
+          {{else}}
+          <p>Issue a token below to start publishing points to this dataset.</p>
+          {{end}}
+        </section>
+
+        <form class="card stack" action="/admin/tokens" method="post" id="issue">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="dataset" value="{{.ID}}">
+          <h2>Issue token</h2>
+          <p>Grant only the permissions needed for <code>{{.ID}}</code>. For routine CI runs, keep insert enabled and leave the other permissions off.</p>
+          <div class="fields">
+            <label>Token label<input name="label" placeholder="Production CI" maxlength="128" required></label>
+            <label>Lifetime in days<input type="number" name="days" min="1" max="3650" value="90"><small>Leave blank for no expiration.</small></label>
+          </div>
+          <label>Rewrite existing points
+            <select name="rewrite">
+              <option value="none" selected>Never</option>
+              <option value="recent">Within 7 days of first insert</option>
+              <option value="all">All history</option>
+            </select>
+          </label>
+          <div class="permissions">
+            <label><input type="checkbox" name="insert" value="1" checked>Insert new points</label>
+            <label><input type="checkbox" name="delete" value="1">Delete points</label>
+          </div>
+          <p class="muted">Insert allows identical retries. Changing values, metadata or order and restoring deleted points require rewrite access. The 7-day window always starts at first insertion.</p>
+          <p class="muted">For a delete-only token, clear Insert. Combining Insert and Delete requires the All history option.</p>
+          <button>Issue token</button>
+        </form>
+      </div>
+      {{else}}
+      <form class="card stack" action="/admin/datasets" method="post">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <h1>Create dataset</h1>
+        <p>All measurements and metadata will be public. Keep credentials and private information out of your data.</p>
+        <label>Dataset ID
+          <input name="id" placeholder="shop.latency" pattern="[a-z0-9][a-z0-9._\-]{0,127}" maxlength="128" required>
+          <small>Start with a lowercase letter or digit. You can also use dots, underscores and hyphens.</small>
+        </label>
+        <div class="fields">
+          <label>Title <small>(optional)</small><input name="title" placeholder="Response time"></label>
+          <label>Unit <small>(optional)</small><input name="unit" placeholder="ms"></label>
+        </div>
+        <label>Series
+          <input name="series" placeholder="East, West" required>
+          <small>Separate names with commas. Their order fixes the position of each value in the Y tuple.</small>
+        </label>
+        <button>Create dataset</button>
+      </form>
+      {{end}}
+    </div>
+    {{end}}
+  </main>
+</body>
+</html>
